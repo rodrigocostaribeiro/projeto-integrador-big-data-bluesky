@@ -1,0 +1,117 @@
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: bluesky_postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  namenode:
+    image: apache/hadoop:3.3.6
+    container_name: bluesky_namenode
+    hostname: namenode
+    user: root
+    restart: unless-stopped
+    command: >
+      bash -c "mkdir -p /data/dfs/name &&
+      if [ ! -d /data/dfs/name/current ]; then
+      hdfs namenode -format -force -nonInteractive; fi &&
+      hdfs namenode"
+    environment:
+      HADOOP_HOME: /opt/hadoop
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - hadoop_namenode:/data/dfs/name
+
+  datanode:
+    image: apache/hadoop:3.3.6
+    container_name: bluesky_datanode
+    hostname: datanode
+    user: root
+    restart: unless-stopped
+    command: >
+      bash -c "mkdir -p /data/dfs/data && hdfs datanode"
+    environment:
+      HADOOP_HOME: /opt/hadoop
+      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
+    depends_on:
+      - namenode
+    ports:
+      - "9864:9864"
+    volumes:
+      - ./hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+      - hadoop_datanode:/data/dfs/data
+
+
+  hive-metastore:
+    build:
+      context: ./hive
+      dockerfile: Dockerfile
+    image: bluesky-hive:4.0.1
+    container_name: bluesky_hive_metastore
+    hostname: hive-metastore
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      namenode:
+        condition: service_started
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+      HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
+      SERVICE_OPTS: >-
+        -Xmx1G
+        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
+        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://postgres:5432/hive_metastore
+        -Djavax.jdo.option.ConnectionUserName=${POSTGRES_USER}
+        -Djavax.jdo.option.ConnectionPassword=${POSTGRES_PASSWORD}
+    volumes:
+      - ./hive/conf:/hive_custom_conf:ro
+      - hive_warehouse:/opt/hive/data/warehouse
+    ports:
+      - "9083:9083"
+    mem_limit: 2g
+
+  hive-server:
+    image: bluesky-hive:4.0.1
+    container_name: bluesky_hive_server
+    hostname: hive-server
+    restart: unless-stopped
+    depends_on:
+      - hive-metastore
+    environment:
+      SERVICE_NAME: hiveserver2
+      SKIP_SCHEMA_INIT: "true"
+      HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
+      SERVICE_OPTS: >-
+        -Xmx1G
+        -Dhive.metastore.uris=thrift://hive-metastore:9083
+    volumes:
+      - ./hive/conf:/hive_custom_conf:ro
+    ports:
+      - "10000:10000"
+      - "10002:10002"
+    mem_limit: 2g
+
+volumes:
+  postgres_data:
+  hadoop_namenode:
+  hadoop_datanode:
+  hive_warehouse:

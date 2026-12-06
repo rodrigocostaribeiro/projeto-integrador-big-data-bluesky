@@ -1,0 +1,30 @@
+# Ambiente virtual
+.venv/
+venv/
+
+# Variáveis de ambiente e credenciais
+.env
+.env.*
+
+# Exceção: manter o modelo de configuração
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# VS Code
+.vscode/
+
+# Dados coletados e arquivos locais
+data/
+*.log
+
+# Backups
+*.bak
+*.backup
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
